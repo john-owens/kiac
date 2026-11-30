@@ -461,6 +461,12 @@ type resumeEdgeProxyRuntime struct {
 	healFailure  error
 }
 
+// ExecTimeout backs the node DNS check. This fake has no guest network,
+// so the check must turn the failure into a warning and let resume go on.
+func (r *resumeEdgeProxyRuntime) ExecTimeout(name string, _ time.Duration, command ...string) (string, error) {
+	return "", errors.New("node DNS read unsupported in this fake")
+}
+
 func newResumeEdgeProxyRuntime(t *testing.T, adminIP string, installed ...string) *resumeEdgeProxyRuntime {
 	t.Helper()
 	t.Setenv("KUBECONFIG", t.TempDir())

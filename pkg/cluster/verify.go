@@ -141,6 +141,7 @@ func (m *Manager) Verify(name string, timeout time.Duration) (VerificationReport
 			report.add(VerificationPass, id, label, "guest and required node services are healthy", "")
 		}
 	}
+	m.verifyNodesDNS(&report, name, infos)
 
 	if cpInfo == nil || !strings.EqualFold(cpInfo.Status, "running") {
 		report.skipKubernetesChecks("control-plane VM is not running")
