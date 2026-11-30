@@ -171,6 +171,8 @@ func (m *Manager) resumeK3s(name string, infos []runtime.Info, waitTimeout time.
 		return err
 	}
 
+	m.healNodeDNSStep(cp, "k3s", nodes)
+
 	var kubeconfigPath string
 	if err := ui.Step("Writing kubeconfig", func() error {
 		raw, err := m.rt.Exec(cp, "cat", k3sKubeconfig)

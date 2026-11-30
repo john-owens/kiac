@@ -194,6 +194,49 @@ The launcher is installed during new cluster creation too, so normal
 boots take one file read and one `exec`; there is no Envoy, sidecar,
 additional image, or steady-state memory overhead.
 
+## Node DNS after the vmnet subnet moves
+
+Without `--dns`, apple/container writes the network gateway into each
+node's `/etc/resolv.conf` when the VM is created. After a host reboot
+vmnet can move the default network to a new subnet (seen:
+`192.168.64.0/24` to `192.168.65.0/24`). The node gets a new address and
+gateway, but resolv.conf still names the old gateway, which no longer
+answers, so every external lookup in the cluster fails.
+
+Both resume flows run a node DNS step after the edge proxy is healed, and
+`kiac verify` runs the same inspection read-only. Per node:
+
+1. One bounded exec reads `cat /etc/resolv.conf; ip -4 route show default;
+   ip -4 -o addr show scope global`. The node subnet comes from the default
+   route's interface, so k3s CNI bridges cannot be mistaken for it.
+2. Each nameserver is probed with `nslookup kubernetes.io <server>` under a
+   4s timeout. Any reply counts as an answer, NXDOMAIN and SERVFAIL
+   included (nslookup exits non-zero on NXDOMAIN); a timeout or refusal
+   does not. A node without nslookup is left alone.
+3. The rule (`decideNodeDNS`): if any nameserver answers, nothing changes.
+   Otherwise every nameserver must look like an old vmnet gateway, a
+   private IPv4 `.1` address outside the node's current subnet, and the
+   node's current gateway must answer. Only then are those lines replaced
+   by the current gateway. Public resolvers, IPv6, other private servers,
+   or a mix are treated as an explicit `--dns` and only warned about.
+4. Healing rewrites only the nameserver lines, keeps `search` and
+   `options`, adds a `# kiac resume: replaced stale vmnet gateway ...`
+   comment, and keeps a one-time backup in `/etc/resolv.conf.kiac-bak`. It
+   writes in place because `/etc/resolv.conf` can be a bind mount. If any
+   node changed, CoreDNS is restarted (`rollout restart
+   deployment/coredns`), because pods copy the node's DNS file when they
+   start. Failures print warnings and never fail the resume.
+
+`kiac verify` reports `network.node-dns.<node>`: it fails with the hint
+`kiac resume cluster --name <name>` when resume would heal the node, warns
+when no nameserver answers for another reason, and passes otherwise.
+
+Known limits: kiac does not record whether a cluster was created with
+`--dns`, so the rule recognises an old gateway by its shape alone. A
+deliberate `--dns 10.0.0.1` on another subnet that also stops answering
+would be rewritten, but only if the node's gateway answers. And while a
+node's DNS is broken, `kiac verify` waits up to about 8s for the probes.
+
 ## Validation
 
 The kubeadm path has been exercised repeatedly on real multi-node
